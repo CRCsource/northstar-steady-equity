@@ -50,13 +50,23 @@ def api(path, method="GET", body=None):
         return json.loads(r.read().decode())
 
 def load_state():
-    return json.loads(STATE.read_text()) if STATE.exists() else {"done": []}
+    # Tolerate a corrupt/partial state file: fall back to empty rather than crashing the loop.
+    # (Order tags stay idempotent, so re-running a step cannot double-fill.)
+    if not STATE.exists():
+        return {"done": []}
+    try:
+        data = json.loads(STATE.read_text())
+        return data if isinstance(data.get("done"), list) else {"done": []}
+    except (ValueError, OSError) as e:
+        print(f"warning: unreadable state file ({e}), starting from empty done list")
+        return {"done": []}
 
 def run_due():
     if not KEY or len(COMMIT8) != 8:
         raise SystemExit("set CT_API_KEY and RACE_COMMIT8 (8 hex chars of submitted commit)")
     state = load_state()
     now = datetime.now(timezone.utc)
+    print(f"run_due at {now.isoformat()}: {len(state['done'])}/{len(PLAN)} plan steps already done")
     for i, (due, side, symbol, notional, frac) in enumerate(PLAN, start=1):
         if i in state["done"]:
             continue
